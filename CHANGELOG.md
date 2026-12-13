@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+**CHAN MULTI: sixteen instruments over one MIDI cable.** On the MIDI page, turn CHAN past 16 to `MULTI`. MIDI
+channel N then plays instrument N (1 COZY, 2 ORBIT ... 16 PLUNK), on the algorithm it is on, whatever is in hand,
+so a DAW can send each track to its own instrument over USB (or the TRS jack). Nothing changes in USB: the same
+one MIDI port, the same audio.
+- A channel's notes only play: they are not recorded, and the ARP, HOLD and the latch leave them alone.
+- CC 20 to 23 on a channel turn that instrument's knobs; CC 123 (or 120) lets go of that channel's notes.
+- BEND, WHEEL and PEDAL, where they are on, are each channel's own.
+- The keys play the instrument in hand beside them, and go out on its channel, so a DAW that records them plays
+  them back on the same instrument. A note's off goes out on the channel its on did.
+- The eight voices, the effects (they follow the instrument in hand, or set FX ALL on the PLAY page) and the
+  four USB audio stems are shared, as with LAYERS.
+- Saved with the other settings. 0.4.0 reads a state saved with MULTI as CHAN ALL.
+
 ## 0.4.0
 
 Identity `FM-1_481000400`. What the GitHub issues and Reddit asked for most, USB audio stems, and the

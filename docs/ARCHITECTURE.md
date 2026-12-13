@@ -181,6 +181,14 @@ At the end of the mix a limiter with one control block of look-ahead keeps every
 (`lim_block`): six keys at once on most instruments came to two to five times that, and the soft clip
 that follows used to bend every peak. Under 0.7 it does nothing.
 
+CHAN MULTI (`opt[OPT_CHAN] == CHAN_MULTI`, 17): MIDI channel N plays instrument N. `h1_midi` sends each channel's
+notes as their own events (`eng_post_mnote`, the channel in bits 24..27), and the engine starts them with
+`voice_on_part` on the instrument's part, past HOLD, the latch, the ARP and the recorder. The voice keeps the
+channel (`Voice.mch`), so only that channel's note-off, pedal (`EV_MSUSTAIN`) or CC 123 (`EV_MPANIC`) lets it go,
+and a change of instrument leaves it sounding (the switch is at once, as with LAYERS). Each instrument takes the
+pitch bend and mod wheel of its own channel (`eng_mbend`, `eng_mwheel`, in `mod_run`). The render needs nothing new:
+it already mixes the voices of every instrument that sounds. `tests/multi.c` holds it.
+
 MIDI out (`h1_midi_out`): what the keys, the arpeggiator and the sequencer play, on channel 1, and
 CC 20-23 as the home knobs turn. Never a note or a CC 123 that came in over MIDI, so a computer that
 echoes its input does not loop. A note-on or a knob goes out only while the USB queue has room to spare

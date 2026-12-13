@@ -108,20 +108,42 @@ void eng_post_note(int on, int note, int vel, int from_midi)
     post(((uint32_t)(on ? EV_NOTE_ON : EV_NOTE_OFF) << 8) | ((uint32_t)note & 127u) |
          ((uint32_t)iclamp(vel, 1, 127) << 16) | (from_midi ? 1u << 23 : 0u));
 }
+/* CHAN MULTI: bits 16..22 the velocity, 24..27 the channel */
+void eng_post_mnote(int on, int note, int vel, int ch)
+{
+    post(((uint32_t)(on ? EV_MNOTE_ON : EV_MNOTE_OFF) << 8) | ((uint32_t)note & 127u) |
+         ((uint32_t)iclamp(vel, 1, 127) << 16) | (((uint32_t)ch & 15u) << 24));
+}
 
 /* ---- MIDI out: what is played on the keys, the arpeggiator and the sequencer, on channel 1 (or MIDI's
  * CHAN). Not what came in over MIDI (a computer that sends a note in would hear it echoed back). ------ */
 void (*eng_midi_fn)(uint8_t status, uint8_t d1, uint8_t d2);
-void eng_mout3(uint8_t status, uint8_t d1, uint8_t d2)
+/* CHAN MULTI: out on the channel of the instrument in hand, the one that plays it back */
+int eng_out_chan(void)
+{
+    if (MULTI_ON)
+        return cur_i & 15;
+    return opt[OPT_CHAN] && opt[OPT_CHAN] <= 16 ? (opt[OPT_CHAN] - 1) & 15 : 0;
+}
+static void mout3_on(int ch, uint8_t status, uint8_t d1, uint8_t d2)
 {
     void (*fn)(uint8_t, uint8_t, uint8_t) = eng_midi_fn;
     if (fn)
-        fn((uint8_t)(status | (opt[OPT_CHAN] ? (opt[OPT_CHAN] - 1u) & 15u : 0u)), d1, d2);
+        fn((uint8_t)(status | ((uint32_t)ch & 15u)), d1, d2);
 }
+void eng_mout3(uint8_t status, uint8_t d1, uint8_t d2) { mout3_on(eng_out_chan(), status, d1, d2); }
+/* CHAN MULTI: a note's off goes out on the channel its on went out on (the instrument in hand may have changed
+ * between them, and a note-off on another channel would leave the note on where it went). Otherwise on CHAN, as
+ * before (a change of CHAN sends CC 123 on the old one). */
+static uint8_t mout_ch[128];
 static void mout(int on, int note, int vel)
 {
-    if (note >= 0 && note < 128)
-        eng_mout3(on ? 0x90u : 0x80u, (uint8_t)note, (uint8_t)(on ? iclamp(vel, 1, 127) : 0));
+    if (note < 0 || note > 127)
+        return;
+    if (on)
+        mout_ch[note] = (uint8_t)eng_out_chan();
+    mout3_on(on || !MULTI_ON ? eng_out_chan() : mout_ch[note], on ? 0x90u : 0x80u, (uint8_t)note,
+             (uint8_t)(on ? iclamp(vel, 1, 127) : 0));
 }
 
 void dsp_init(void)
@@ -189,6 +211,7 @@ static const Blk *lay_set(int part, int lay);
  * away quicker); back under 60 %, they come back one at a time. Four instruments layered on a loop could
  * take more than the block and crackle (#66). Without a port that tells it, it never steps in. */
 volatile f32 eng_bend, eng_wheel;
+volatile f32 eng_mbend[NINST], eng_mwheel[NINST];
 static volatile int vcap = NVOICE;
 static int fast_rel;
 static f32 load_s;
@@ -206,14 +229,14 @@ void eng_load(int pct)
 }
 int eng_vcap(void) { return vcap; }
 static int voice_key(const Voice *v);
-static void voice_on_part(int note, int part, int seq, int lay, int vel)
+static Voice *voice_on_part(int note, int part, int seq, int lay, int vel)
 {
     Voice *v = 0;
     const Blk *b;
     f32 was;
     int i, j, g, inst = PART_INST(part);
     if (note < 0 || note > 127)
-        return;
+        return 0;
     for (i = 0; i < NVOICE && !v; i++)
         if (voices[i].stage && voices[i].gate && voices[i].note == note && voices[i].part == part)
             v = &voices[i];
@@ -259,6 +282,7 @@ static void voice_on_part(int note, int part, int seq, int lay, int vel)
     v->part = (uint8_t)part;
     v->seq = (uint8_t)seq;
     v->lay = (uint8_t)lay;
+    v->mch = 0;                                  /* (CHAN MULTI sets it after) */
     vel_set(v, vel);
     v->target = (f32)note;
     if (inst == cur_i) {
@@ -287,6 +311,7 @@ static void voice_on_part(int note, int part, int seq, int lay, int vel)
             hand_count++;
         }
     }
+    return v;
 }
 
 static void voice_off_part(int note, int part, int lay)   /* the sequencer lets go of a note it started */
@@ -300,14 +325,15 @@ static void voice_off_part(int note, int part, int lay)   /* the sequencer lets 
         }
 }
 
-static void voice_on(int note, int vel) { voice_on_part(note, live_part(), 0, 0, vel); }
+static void voice_on(int note, int vel) { (void)voice_on_part(note, live_part(), 0, 0, vel); }
 
 /* a note played by hand, or by the arpeggiator, ends: whatever algorithm it began on */
 static void voice_off(int note)
 {
     int i;
     for (i = 0; i < NVOICE; i++)
-        if (voices[i].stage && voices[i].gate && !voices[i].seq && voices[i].note == note && PART_INST(voices[i].part) == cur_i) {
+        if (voices[i].stage && voices[i].gate && !voices[i].seq && !voices[i].mch && voices[i].note == note &&
+            PART_INST(voices[i].part) == cur_i) {
             voices[i].gate = 0;
             voices[i].stage = 4;
         }
@@ -1332,6 +1358,68 @@ static void live_note(int note, int on, int vel, int from_midi)
         phys_down--;
 }
 
+/* ---- CHAN MULTI: MIDI channel N plays instrument N, on the algorithm it is on ----------------------------
+ * Only played: past HOLD, the latch, the arpeggiator and the recorder, and never sent out again. Each channel
+ * has its own sustain pedal (and its own pitch bend and mod wheel: eng_mbend, eng_mwheel, in mod_run). */
+static uint16_t msus_on;                         /* bit ch: that channel's pedal is down */
+static uint32_t msus_keep[16][4];                /* notes let go while it was down */
+
+static void mnote_off(int ch, int note)
+{
+    int i;
+    for (i = 0; i < NVOICE; i++)
+        if (voices[i].stage && voices[i].gate && voices[i].mch == ch + 1 && voices[i].note == note) {
+            voices[i].gate = 0;
+            voices[i].stage = 4;
+        }
+}
+
+static void mnote(int ch, int note, int on, int vel)
+{
+    uint32_t bit = 1u << (note & 31);
+    int inst = ch % NINST;
+    if (on) {
+        Voice *v;
+        msus_keep[ch][note >> 5 & 3] &= ~bit;
+        mnote_off(ch, note);                     /* (the same note again on the channel: a new note, not two) */
+        v = voice_on_part(note, PART(inst, st.ip[inst].algo < NALGOS(inst) ? st.ip[inst].algo : 0), 0, 0, vel);
+        if (v)
+            v->mch = (uint8_t)(ch + 1);
+    } else if (msus_on >> ch & 1u)
+        msus_keep[ch][note >> 5 & 3] |= bit;
+    else
+        mnote_off(ch, note);
+}
+
+static void msustain(int ch, int down)
+{
+    int n;
+    if (down) {
+        msus_on |= (uint16_t)(1u << ch);
+        return;
+    }
+    msus_on &= (uint16_t)~(1u << ch);
+    for (n = 0; n < 128; n++)
+        if (msus_keep[ch][n >> 5] & (1u << (n & 31)))
+            mnote_off(ch, n);
+    msus_keep[ch][0] = msus_keep[ch][1] = msus_keep[ch][2] = msus_keep[ch][3] = 0;
+}
+
+static void mpanic(int ch)                       /* ch 16: every channel */
+{
+    int c;
+    for (c = 0; c < 16; c++)
+        if (ch >= 16 || c == ch) {
+            msus_on &= (uint16_t)~(1u << c);
+            msus_keep[c][0] = msus_keep[c][1] = msus_keep[c][2] = msus_keep[c][3] = 0;
+            for (int i = 0; i < NVOICE; i++)
+                if (voices[i].stage && voices[i].mch == c + 1) {
+                    voices[i].gate = 0;
+                    voices[i].stage = 4;
+                }
+        }
+}
+
 static void panic(int from_midi)
 {
     int i;
@@ -1347,6 +1435,7 @@ static void panic(int from_midi)
     direct[0] = direct[1] = direct[2] = direct[3] = 0;
     sus_keep[0] = sus_keep[1] = sus_keep[2] = sus_keep[3] = 0;
     sus_on = 0;
+    mpanic(16);
     arp_release();
     phys_down = 0;
     for (i = 0; i < NVOICE; i++)
@@ -1403,6 +1492,10 @@ static void handle(uint32_t e)
     case EV_CUE: cue_start(a); break;
     case EV_SUSTAIN: sustain(a & 1); break;
     case EV_CLEAR_LAY: clear_layer(a); break;
+    case EV_MNOTE_ON: mnote((int)(e >> 24 & 15u), a & 127, 1, vel ? vel : 127); break;
+    case EV_MNOTE_OFF: mnote((int)(e >> 24 & 15u), a & 127, 0, 0); break;
+    case EV_MSUSTAIN: msustain(a & 15, a >> 4 & 1); break;
+    case EV_MPANIC: mpanic(a); break;
     case EV_UNLATCH: unlatch(); phys_down = 0; break;
     case EV_INST:
         if (a < NINST && a != cur_i) {
@@ -1410,10 +1503,10 @@ static void handle(uint32_t e)
             nheld = 0;
             arp_release();
             layers_close();                      /* (what is played on the next instrument is a layer of its own) */
-            if (layers()) {                      /* at once: what sounds keeps its own instrument, and a take goes on */
-                int i;
+            if (layers() || MULTI_ON) {          /* at once: what sounds keeps its own instrument, and a take goes on */
+                int i;                           /* (CHAN MULTI: and every channel's notes go on) */
                 for (i = 0; i < NVOICE; i++)
-                    if (voices[i].stage && voices[i].gate && !voices[i].seq) {
+                    if (voices[i].stage && voices[i].gate && !voices[i].seq && !voices[i].mch) {
                         voices[i].gate = 0;
                         voices[i].stage = 4;
                     }
@@ -1647,7 +1740,8 @@ static f32 blk_time;
 
 /* An LFO moved on a control block and put on its target, and the envelope's rates: from an LFO page and an
  * ENV page (an instrument's, or a layer's as it was left) */
-static void mod_run(Mod *m, const uint8_t *lfo_p, const uint8_t *env_p, Lfo *lf, uint32_t *rng, int live)
+static void mod_run(Mod *m, const uint8_t *lfo_p, const uint8_t *env_p, Lfo *lf, uint32_t *rng, int live, f32 bend,
+                    f32 wheel)
 {
     f32 dt = (f32)CTRL * ISR, brate = SR / (f32)CTRL, lfo, depth, f;
     int target;
@@ -1667,8 +1761,8 @@ static void mod_run(Mod *m, const uint8_t *lfo_p, const uint8_t *env_p, Lfo *lf,
     default: lfo = tsin(lf->ph); break;
     }
     depth = (f32)lfo_p[2] * 0.01f;
-    if (live)                                    /* MIDI's mod wheel: more of the LFO (on PITCH, a vibrato) */
-        depth = minf(1.0f, depth + eng_wheel * 0.35f);
+    if (wheel > 0.0f)                            /* MIDI's mod wheel: more of the LFO (on PITCH, a vibrato) */
+        depth = minf(1.0f, depth + wheel * 0.35f);
     target = lfo_p[3];
     if (live)
         lfo_out = lfo * depth;
@@ -1677,7 +1771,7 @@ static void mod_run(Mod *m, const uint8_t *lfo_p, const uint8_t *env_p, Lfo *lf,
     m->kmod_k = -1;
     m->kmod = 0.0f;
     m->lfo = lfo;
-    m->bend = ((f32)st.glo[2] - 50.0f) * 0.01f + (live ? eng_bend : 0.0f);
+    m->bend = ((f32)st.glo[2] - 50.0f) * 0.01f + bend;
     if (target == 0)
         m->bend += lfo * depth * depth * 12.0f;
     else if (target <= 4) {
@@ -1706,7 +1800,9 @@ static void inst_touch(int i)
         for (k = 0; k < 4; k++)
             r->knob_s[k] = (f32)kn[k] * 0.01f;
     r->at = blkno;
-    mod_run(&r->m, ip->lfo, ip->env, i == cur_i ? &lfo_live : &r->lf, i == cur_i ? &eng_rng : &lfo_rng, i == cur_i);
+    /* (the pitch bend and the mod wheel: the instrument in hand's, or with CHAN MULTI each instrument's own channel's) */
+    mod_run(&r->m, ip->lfo, ip->env, i == cur_i ? &lfo_live : &r->lf, i == cur_i ? &eng_rng : &lfo_rng, i == cur_i,
+            MULTI_ON ? eng_mbend[i] : i == cur_i ? eng_bend : 0.0f, MULTI_ON ? eng_mwheel[i] : i == cur_i ? eng_wheel : 0.0f);
     for (k = 0; k < 4; k++)
         r->knob_s[k] += ((f32)kn[k] * 0.01f - r->knob_s[k]) * 0.06f;
     r->b.bend = r->m.bend;
@@ -1757,7 +1853,7 @@ static const Blk *lay_set(int part, int lay)
             l->g = lay_gain(lay);
         }
         l->at = blkno;
-        mod_run(&l->m, ly->lfo, ly->env, &l->lf, &lfo_rng, 0);
+        mod_run(&l->m, ly->lfo, ly->env, &l->lf, &lfo_rng, 0, 0.0f, 0.0f);
     }
     l->b.algo = PART_ALGO(part);
     for (k = 0; k < 4; k++)
@@ -2379,6 +2475,11 @@ SMALL void eng_init(uint32_t sample_rate)
     loop_held[0] = loop_held[1] = loop_held[2] = loop_held[3] = 0;
     latched[0] = latched[1] = latched[2] = latched[3] = 0;
     latched_midi[0] = latched_midi[1] = latched_midi[2] = latched_midi[3] = 0;
+    msus_on = 0;
+    for (i = 0; i < 16; i++)
+        msus_keep[i][0] = msus_keep[i][1] = msus_keep[i][2] = msus_keep[i][3] = 0;
+    for (i = 0; i < NINST; i++)
+        eng_mbend[i] = eng_mwheel[i] = 0.0f;
     phys_down = nheld = arp_ncur = 0;
     arp_acc = 1e9f;
     step_playing = step_write = step_cursor = step_at = 0;

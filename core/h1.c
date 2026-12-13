@@ -40,7 +40,7 @@ static void defaults(void)
 }
 
 uint8_t opt[NOPT];
-static const uint8_t OPT_MAX[NOPT] = {16, 2, 1, 1, 1, 1, 2, 2, 1, 8, 6, 24};
+static const uint8_t OPT_MAX[NOPT] = {CHAN_MULTI, 2, 1, 1, 1, 1, 2, 2, 1, 8, 6, 24};
 const uint8_t KEYVEL[7] = {127, 112, 96, 80, 64, 48, 32};
 
 /* rsv[0]: the channel (0 all, 1..16), PEDAL << 5, WHEEL << 6, LEDS << 7. rsv[1]: BEND, ANIM << 2, EGGS << 3,

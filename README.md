@@ -170,7 +170,18 @@ takes channels 1 and 2. To split a ten-channel file into five stereo ones, run
   (WHEEL, deeper live modulation) and a sustain pedal (PEDAL, CC 64).
 - The loop and the step sequencer record the velocity and play it back.
 
-**MIDI out,** over USB only, on channel 1 (or CHAN's):
+**MULTI** (CHAN turned past 16): one instrument a channel, so a DAW can play sixteen at once.
+
+- Channel 1 plays COZY, 2 ORBIT, 3 KOI, 4 HAUNT, 5 TIDE, 6 PIP, 7 BONK, 8 URCHIN, 9 TWANG, 10 LAVA, 11 KNOT,
+  12 INK, 13 BARD, 14 TURBO, 15 TILT and 16 PLUNK, each on the algorithm it is on, whatever is in hand.
+- CC 20 to 23 turn that channel's instrument's knobs. BEND, WHEEL and PEDAL, where on, are each channel's own.
+  CC 123 lets go of that channel's notes.
+- They only play: nothing of them is recorded, and the ARP and HOLD leave them alone.
+- The eight voices are shared by all of them. The effects follow the instrument in hand (FX ALL on the PLAY page
+  gives every instrument the same).
+- The FM-1's keys still play the instrument in hand, and go out on its channel.
+
+**MIDI out,** over USB only, on channel 1 (or CHAN's; with MULTI, the instrument in hand's):
 
 - The notes of the keys, the arpeggiator and the sequencer, so a DAW can record what you play as
   MIDI, or h1 can play another synth.

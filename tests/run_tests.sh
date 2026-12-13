@@ -41,6 +41,10 @@ ASAN_OPTIONS=detect_leaks=0 build/h1volume
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/v022.c -o build/h1v022 -lm
 ASAN_OPTIONS=detect_leaks=0 build/h1v022
+# CHAN MULTI: MIDI channel N plays instrument N, only played, each channel's knobs, bend, wheel and pedal its own
+"${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
+    core/*.c tests/multi.c -o build/h1multi -lm
+ASAN_OPTIONS=detect_leaks=0 build/h1multi
 # LAVA's ninth algorithm (HOOVER): parts counted, state version 9, a loop saved as version 2, and 0.2.2's of both read
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/ninth.c -o build/h1ninth -lm

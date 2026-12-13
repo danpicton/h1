@@ -40,7 +40,7 @@ static const char *const O_METER[] = {"4/4", "3/4", "5/4", "6/8", "7/8"};
 static const char *const O_GRID[] = {"1/8", "1/16", "1/32"};
 static const char *const O_CLICK[] = {"CLICK REC", "CLICK ON", "CLICK OFF"};
 static const char *const O_HOLD[] = {"OFF", "ON", "ARP"};
-static const char *const O_CHAN[] = {"ALL", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"};
+static const char *const O_CHAN[] = {"ALL", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "MULTI"};
 static const char *const O_BEND[] = {"OFF", "2", "12"};
 static const char *const O_ONOFF_R[] = {"ON", "OFF"};
 static const char *const O_SCREEN[] = {"AUTO", "FAST", "SAFE"};
@@ -67,7 +67,7 @@ const PageDef pages[NPAGE] = {
     {"SEQ", {{"MODE", PK_ENUM, 1, 0, 0, O_SEQMODE}, {"BARS", PK_ENUM, 7, 0, 0, O_BARS},
              {"METER", PK_ENUM, 4, 0, 0, O_METER}, {"SNAP", PK_ENUM, 2, 0, 0, O_QUANT}}},
     /* no buttons: SELECT turns on to them from SEQ (0.3.1). Every one is off, or as before, until set. */
-    {"MIDI", {{"CHAN", PK_ENUM, 16, 0, 0, O_CHAN}, {"BEND", PK_ENUM, 2, 0, 0, O_BEND},
+    {"MIDI", {{"CHAN", PK_ENUM, CHAN_MULTI, 0, 0, O_CHAN}, {"BEND", PK_ENUM, 2, 0, 0, O_BEND},
               {"WHEEL", PK_ENUM, 1, 0, 0, O_ONOFF}, {"PEDAL", PK_ENUM, 1, 0, 0, O_ONOFF}}},
     {"SETUP", {{"ANIM", PK_ENUM, 1, 0, 0, O_ONOFF_R}, {"EGGS", PK_ENUM, 1, 0, 0, O_ONOFF_R},
                {"SCREEN", PK_ENUM, 2, 0, 0, O_SCREEN}, {"LEDS", PK_ENUM, 2, 0, 0, O_LEDS}}},
@@ -547,9 +547,43 @@ SMALL void h1_key(int key, int down)
     }
 }
 
+/* CHAN MULTI: channel N (1..16) plays instrument N, on the algorithm it is on, whatever is in hand. Its notes
+ * only play (nothing recorded, no ARP or HOLD); its CC 20-23 turn that instrument's knobs; BEND, WHEEL and
+ * PEDAL, where they are on, are the channel's own; CC 123 lets go of that channel's notes. */
+static SMALL void midi_multi(uint8_t status, uint8_t d1, uint8_t d2)
+{
+    uint8_t type = status & 0xF0u;
+    int ch = status & 15, inst = ch % NINST;
+    if (type == 0xE0u) {
+        if (opt[OPT_BEND])
+            eng_mbend[inst] = (f32)((int)((d2 & 127u) << 7 | (d1 & 127u)) - 8192) * (opt[OPT_BEND] == 1 ? 2.0f : 12.0f) * (1.0f / 8192.0f);
+    } else if (type == 0xB0u && d1 == 1) {
+        if (opt[OPT_WHEEL])
+            eng_mwheel[inst] = (f32)(d2 & 127u) * (1.0f / 127.0f);
+    } else if (type == 0xB0u && d1 == 64) {
+        if (opt[OPT_PEDAL])
+            eng_post(EV_MSUSTAIN, ch | (d2 >= 64u) << 4);
+    } else if (type == 0x90u && d2)
+        eng_post_mnote(1, d1 & 127, d2 & 127, ch);
+    else if (type == 0x80u || type == 0x90u)
+        eng_post_mnote(0, d1 & 127, 0, ch);
+    else if (type == 0xB0u && (d1 == 123 || d1 == 120))
+        eng_post(EV_MPANIC, ch);
+    else if (type == 0xB0u && d1 >= 20 && d1 <= 23) {
+        KNOBS_NOW(inst)[d1 - 20] = (uint8_t)(((d2 & 127) * 100 + 63) / 127);
+        if (inst == st.inst)
+            knob_touch[d1 - 20] = 0.0f;
+    }
+}
+
 SMALL void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
 {
     uint8_t type = status & 0xF0u;
+    if (MULTI_ON) {
+        if (type >= 0x80u && type < 0xF0u)
+            midi_multi(status, d1, d2);
+        return;
+    }
     if (opt[OPT_CHAN] && type >= 0x80u && type < 0xF0u && (status & 15u) != opt[OPT_CHAN] - 1u)
         return;                                              /* MIDI page CHAN: one channel only */
     if (type == 0xE0u) {                                     /* pitch bend, by BEND's range */
@@ -968,8 +1002,17 @@ static APART void set_param(int i, int v)
         set_seq_mode(v);
         return;
     }
-    if (page == PG_MIDI && i == OPT_CHAN)
+    if (page == PG_MIDI && i == OPT_CHAN) {
         eng_mout3(0xB0u, 123u, 0u);              /* (what was sent on the old channel is let go there) */
+        if (*q == CHAN_MULTI || v == CHAN_MULTI) {   /* into MULTI or out of it: what each mode held is let go */
+            int c;
+            eng_post(EV_MPANIC, 16);
+            eng_post(EV_SUSTAIN, 0);
+            eng_bend = eng_wheel = 0.0f;
+            for (c = 0; c < NINST; c++)
+                eng_mbend[c] = eng_mwheel[c] = 0.0f;
+        }
+    }
     *q = (uint8_t)v;
     if (page == PG_KEYS && i == 3 && v != 1)
         eng_post(EV_UNLATCH, 0);
@@ -979,12 +1022,18 @@ static APART void set_param(int i, int v)
         opt_pack();
         if (page == PG_PLAY && i == 0 && v)
             fx_all();
-        if (page == PG_MIDI && i == OPT_PEDAL && !v)
+        int c;
+        if (page == PG_MIDI && i == OPT_PEDAL && !v) {
             eng_post(EV_SUSTAIN, 0);             /* (a pedal down when it was switched off lets go) */
+            for (c = 0; c < 16; c++)
+                eng_post(EV_MSUSTAIN, c);
+        }
         if (page == PG_MIDI && i == OPT_BEND && !v)
-            eng_bend = 0.0f;
+            for (eng_bend = 0.0f, c = 0; c < NINST; c++)
+                eng_mbend[c] = 0.0f;
         if (page == PG_MIDI && i == OPT_WHEEL && !v)
-            eng_wheel = 0.0f;
+            for (eng_wheel = 0.0f, c = 0; c < NINST; c++)
+                eng_mwheel[c] = 0.0f;
     }
     mark_dirty();
 }

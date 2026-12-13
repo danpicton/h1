@@ -40,6 +40,7 @@ typedef struct Voice {
     uint8_t lay;                 /* the recorded layer it sounds as (1..NLAYER, with its own settings), 0 = none */
     uint8_t vel;                 /* the note's velocity, 1..127 (the panel's keys: 127) */
     uint8_t declick;             /* 1: it was taken over while it still sounded (voice_on_part) */
+    uint8_t mch;                 /* CHAN MULTI: 1 + the MIDI channel that started it (and lets it go), 0 = none */
     uint32_t serial;             /* counts note-ons: the picture sees a new note when it changes */
     uint32_t stamp;              /* allocation order */
     f32 pitch;                   /* MIDI note, gliding, before bends */
@@ -259,6 +260,8 @@ enum { PG_HOME, PG_FX, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI,
 enum { OPT_CHAN, OPT_BEND, OPT_WHEEL, OPT_PEDAL, OPT_ANIM, OPT_EGGS, OPT_SCREEN, OPT_LEDS,
        OPT_FX, OPT_MAXVOL, OPT_KEYVEL, OPT_TRANS, NOPT };   /* (0.4.0: the PLAY page, from OPT_FX; LEDS 2 = SCALE) */
 #define TRANS_MID 12             /* OPT_TRANS: semitones + 12 (12: none) */
+#define CHAN_MULTI 17            /* OPT_CHAN: MULTI, channel N plays instrument N (0 ALL, 1..16 one channel) */
+#define MULTI_ON (opt[OPT_CHAN] == CHAN_MULTI)
 extern const uint8_t KEYVEL[];   /* OPT_KEYVEL: the velocity the panel's keys play at */
 extern uint8_t opt[NOPT];
 void opt_unpack(void);
@@ -292,7 +295,10 @@ enum { EV_NOTE_ON = 1, EV_NOTE_OFF, EV_PANIC, EV_INST, EV_UNLATCH, EV_REC, EV_PL
        EV_SEQ_MODE,              /* loop <-> step: stop whichever was running */
        EV_CUE,                   /* a: one of the cues below */
        EV_SUSTAIN,               /* MIDI's sustain pedal: a = 1 down, 0 up */
-       EV_CLEAR_LAY };           /* a = 1..NLAYER: what that layer holds, and the layer */
+       EV_CLEAR_LAY,             /* a = 1..NLAYER: what that layer holds, and the layer */
+       EV_MNOTE_ON, EV_MNOTE_OFF,   /* CHAN MULTI: a note on a channel's own instrument (eng_post_mnote) */
+       EV_MSUSTAIN,              /* CHAN MULTI: a channel's sustain pedal: a = channel | down << 4 */
+       EV_MPANIC };              /* CHAN MULTI: a = channel: its notes let go (CC 123 on it); 16: every channel's */
 enum { LOOP_EMPTY, LOOP_IDLE, LOOP_ARMED, LOOP_REC, LOOP_PLAY, LOOP_DUB };
 enum { SEQ_LOOP, SEQ_STEP };
 enum { CLICK_REC, CLICK_ON, CLICK_OFF };       /* the metronome: while recording, always, never */
@@ -334,6 +340,9 @@ void eng_init(uint32_t sample_rate);
 void eng_post(int type, int a);                  /* main loop -> audio, lock-free */
 void eng_post_note(int on, int note, int vel, int from_midi);   /* a note, with its velocity (1..127) and whether it
                                                   * came in over MIDI (then it is not sent out again) */
+/* CHAN MULTI: a note on MIDI channel ch (0..15), played on instrument ch on its algorithm. Only played: never
+ * recorded, never through the arpeggiator, HOLD or the latch, never sent out again. */
+void eng_post_mnote(int on, int note, int vel, int ch);
 /* MIDI out (h1_midi_out): the engine calls it from inside the render, the UI from the main loop */
 extern void (*eng_midi_fn)(uint8_t status, uint8_t d1, uint8_t d2);
 /* the loop, saved apart from the state (h1_loop): main loop */
@@ -358,6 +367,8 @@ int eng_silent(void);
 void eng_load(int pct);
 int eng_vcap(void);
 extern volatile f32 eng_bend, eng_wheel;         /* MIDI in: the pitch bend in semitones, the mod wheel 0..1 */
+extern volatile f32 eng_mbend[NINST], eng_mwheel[NINST];   /* CHAN MULTI: the same, each channel's on its instrument */
+int eng_out_chan(void);                          /* the channel MIDI out is on now, 0..15 */
 void eng_two_cores(int (*run)(void (*fn)(uint32_t), uint32_t arg), int (*wait)(void));
 int eng_seq_has(int inst);                       /* main loop: something recorded was played on this instrument */
 extern Voice voices[NVOICE];
