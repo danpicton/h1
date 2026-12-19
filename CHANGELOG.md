@@ -9,6 +9,8 @@ one MIDI port, the same audio.
 - A channel's notes only play: they are not recorded, and the ARP, HOLD and the latch leave them alone.
 - CC 20 to 23 on a channel turn that instrument's knobs; CC 123 (or 120) lets go of that channel's notes.
 - BEND, WHEEL and PEDAL, where they are on, are each channel's own.
+- Program change on a channel picks that instrument's algorithm (program 1..8, and 9 for LAVA's HOOVER), saved
+  as if turned on the ALGORITHM encoder. A program past the instrument's algorithms is ignored.
 - The keys play the instrument in hand beside them, and go out on its channel, so a DAW that records them plays
   them back on the same instrument. A note's off goes out on the channel its on did.
 - The eight voices, the effects (they follow the instrument in hand, or set FX ALL on the PLAY page) and the

@@ -176,6 +176,8 @@ takes channels 1 and 2. To split a ten-channel file into five stereo ones, run
   12 INK, 13 BARD, 14 TURBO, 15 TILT and 16 PLUNK, each on the algorithm it is on, whatever is in hand.
 - CC 20 to 23 turn that channel's instrument's knobs. BEND, WHEEL and PEDAL, where on, are each channel's own.
   CC 123 lets go of that channel's notes.
+- Program change on a channel picks that instrument's algorithm: program 1 the first ... 8 the eighth (9: LAVA's
+  HOOVER). A program it does not have is ignored. Nothing is sent out when the ALGORITHM encoder turns.
 - They only play: nothing of them is recorded, and the ARP and HOLD leave them alone.
 - The eight voices are shared by all of them. The effects follow the instrument in hand (FX ALL on the PLAY page
   gives every instrument the same).

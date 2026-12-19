@@ -186,7 +186,8 @@ notes as their own events (`eng_post_mnote`, the channel in bits 24..27), and th
 `voice_on_part` on the instrument's part, past HOLD, the latch, the ARP and the recorder. The voice keeps the
 channel (`Voice.mch`), so only that channel's note-off, pedal (`EV_MSUSTAIN`) or CC 123 (`EV_MPANIC`) lets it go,
 and a change of instrument leaves it sounding (the switch is at once, as with LAYERS). Each instrument takes the
-pitch bend and mod wheel of its own channel (`eng_mbend`, `eng_mwheel`, in `mod_run`). The render needs nothing new:
+pitch bend and mod wheel of its own channel (`eng_mbend`, `eng_mwheel`, in `mod_run`). A program change sets
+the instrument's `st.ip[].algo` (through `set_algo` for the one in hand) when it has that algorithm. The render needs nothing new:
 it already mixes the voices of every instrument that sounds. `tests/multi.c` holds it.
 
 MIDI out (`h1_midi_out`): what the keys, the arpeggiator and the sequencer play, on channel 1, and

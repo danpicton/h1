@@ -209,6 +209,32 @@ int main(void)
     CHECK(nsent >= 2 && sent[0][0] == 0x95 && sent[1][0] == 0x85, "a key now: channel 6, PIP's");
     CHECK(h1_midi_channel() == 17, "h1_midi_channel: MULTI is 17");
 
+    /* ---- program change: the channel's instrument's algorithm ---- */
+    h1_midi(0xCA, 5, 0);                         /* channel 11, program 6: KNOT's sixth */
+    go(20);
+    CHECK(st.ip[KNOT].algo == 5, "program change sets the channel's instrument's algorithm");
+    h1_midi(0x9A, 60, 100);
+    go(60);
+    v = on_ch(10, 60);
+    CHECK(v >= 0 && voices[v].part == PART(KNOT, 5), "and its notes play on it");
+    h1_midi(0x8A, 60, 0);
+    go(300);
+    h1_midi(0xCA, 8, 0);                         /* program 9: KNOT has no ninth */
+    h1_midi(0xCA, 100, 0);
+    go(20);
+    CHECK(st.ip[KNOT].algo == 5, "a program past its algorithms is ignored");
+    h1_midi(0xC9, 8, 0);                         /* channel 10, program 9: LAVA's ninth, HOOVER */
+    go(20);
+    CHECK(st.ip[LAVA].algo == 8, "LAVA takes program 9");
+    CHECK(h1_instrument() == PIP && st.ip[PIP].algo != 2, "(PIP in hand)");
+    h1_midi(0xC5, 2, 0);                         /* channel 6: the instrument in hand */
+    go(20);
+    CHECK(st.ip[PIP].algo == 2 && h1_instrument() == PIP, "the one in hand too, and it stays in hand");
+    h1_midi(0xC5, 0, 0);
+    go(20);
+    CHECK(st.ip[PIP].algo == 0, "program 1: the first");
+    CHECK(st.ip[KNOT].algo == 5 && st.ip[LAVA].algo == 8, "each channel its own");
+
     /* ---- saved ---- */
     opt_pack();
     opt[OPT_CHAN] = 0;
@@ -232,6 +258,10 @@ int main(void)
     h1_midi(0x84, 60, 0);
     go(300);
     CHECK(gated() == 0, "and lets go");
+    h1_midi(0xC9, 2, 0);
+    h1_midi(0xC0, 3, 0);
+    go(20);
+    CHECK(st.ip[LAVA].algo == 8 && st.ip[COZY].algo != 3, "CHAN ALL: program change does nothing");
 
     printf("multi: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

@@ -549,7 +549,10 @@ SMALL void h1_key(int key, int down)
 
 /* CHAN MULTI: channel N (1..16) plays instrument N, on the algorithm it is on, whatever is in hand. Its notes
  * only play (nothing recorded, no ARP or HOLD); its CC 20-23 turn that instrument's knobs; BEND, WHEEL and
- * PEDAL, where they are on, are the channel's own; CC 123 lets go of that channel's notes. */
+ * PEDAL, where they are on, are the channel's own; CC 123 lets go of that channel's notes. Program change
+ * N (1..9, sent as 0..8) puts the channel's instrument on its algorithm N; one it does not have is ignored. */
+static void set_algo(int a);
+
 static SMALL void midi_multi(uint8_t status, uint8_t d1, uint8_t d2)
 {
     uint8_t type = status & 0xF0u;
@@ -573,6 +576,13 @@ static SMALL void midi_multi(uint8_t status, uint8_t d1, uint8_t d2)
         KNOBS_NOW(inst)[d1 - 20] = (uint8_t)(((d2 & 127) * 100 + 63) / 127);
         if (inst == st.inst)
             knob_touch[d1 - 20] = 0.0f;
+    } else if (type == 0xC0u && d1 < NALGOS(inst)) {
+        if (inst == st.inst)
+            set_algo(d1);                                    /* the one in hand: as the ALGORITHM encoder */
+        else if (st.ip[inst].algo != d1) {
+            st.ip[inst].algo = d1;
+            mark_dirty();
+        }
     }
 }
 
