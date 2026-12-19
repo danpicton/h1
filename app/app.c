@@ -500,7 +500,7 @@ void app_init(void)
         h1_two_cores(core2_run, core2_wait);
 #endif
 #if PLAT_USB_CH >= 8
-    h1_stems(plat_usb_ch, PLAT_USB_CH_STRIDE);              /* USB audio's channels 3..10: four stereo stems */
+    h1_stems(plat_usb_ch, PLAT_USB_CH_STRIDE);              /* USB audio's channels 3..10: eight mono stems */
 #endif
     if (last_start_failed())
         return;

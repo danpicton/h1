@@ -1941,15 +1941,18 @@ static int voice_key(const Voice *v)
 }
 
 /* ---- stems (USB audio's channels 3..10) --------------------------------------------------------
- * Four stereo stems beside the master, each an instrument after its post and its own volume, before what runs
- * over the whole mix (the rumble filter, TONE, ECHO, SPACE, the metronome, the cue): 3-4, 5-6 and 7-8 are the
- * instruments of the recorded layers in the layer view's order, then the instrument in hand, one pair each; 9-10
- * everything else. Two layers on one instrument share its pair (an instrument's post runs over all its voices at
- * once). A layer no note is on any more (the loop cleared, the layers kept) takes none; a muted one keeps its
- * own. The limiter's gain goes on them as on the master, so they add up to the master without its effects. Only
- * while a computer records (the port's get gives a frame, h1_stems); otherwise none of it runs. */
-#define NSTEM 4
-static f32 stem_b[2][NSTEM][2][CTRL];           /* two blocks: the one heard (the limiter looks a block ahead) and the next */
+ * Eight mono stems beside the stereo master, each an instrument after its post and its own volume, before what
+ * runs over the whole mix (the rumble filter, TONE, ECHO, SPACE, the metronome, the cue): 3 to 9 are the
+ * instruments of the recorded layers in the layer view's order, then the instrument in hand, one channel each;
+ * 10 everything else. A stem is the instrument's left and right added and halved (stems_out): a centred voice is
+ * on it at the level it has on each side of the master; where it was panned is left to the DAW. Two layers on
+ * one instrument share its stem (an instrument's post runs over all its voices at once). A layer no note is on
+ * any more (the loop cleared, the layers kept) takes none; a muted one keeps its own. The limiter's gain goes on
+ * them as on the master, so they add up to the master's middle without its effects. Only while a computer
+ * records (the port's get gives a frame, h1_stems); otherwise none of it runs. Mono, eight of them cost what four
+ * stereo pairs did: the same channels, the same buffers, the same adds. */
+#define NSTEM 8
+static f32 stem_b[2][NSTEM][CTRL];              /* two blocks: the one heard (the limiter looks a block ahead) and the next */
 static uint8_t stem_ok[2], stem_w, stem_of[NINST];
 static int stem_on;
 static int16_t *(*stem_get)(uint32_t off, uint32_t *run);
@@ -2058,8 +2061,8 @@ static void block(f32 *L, f32 *R)
     stem_ok[stem_w] = (uint8_t)stem_on;
     if (stem_on) {
         stem_map();
-        f32 *z = &stem_b[stem_w][0][0][0];
-        for (n = 0; n < NSTEM * 2 * CTRL; n++)
+        f32 *z = &stem_b[stem_w][0][0];
+        for (n = 0; n < NSTEM * CTRL; n++)
             z[n] = 0.0f;
     }
 
@@ -2228,11 +2231,9 @@ static void block(f32 *L, f32 *R)
                 R[n] += br[n];
             }
             if (stem_on) {                       /* and into its stem (USB audio) */
-                f32 *sl = stem_b[stem_w][stem_of[inst]][0], *sr = stem_b[stem_w][stem_of[inst]][1];
-                for (n = 0; n < CTRL; n++) {
-                    sl[n] += bl[n];
-                    sr[n] += br[n];
-                }
+                f32 *sm = stem_b[stem_w][stem_of[inst]];
+                for (n = 0; n < CTRL; n++)
+                    sm[n] += bl[n] + br[n];           /* (halved in stems_out) */
             }
         }
     }
@@ -2347,8 +2348,8 @@ static void lim_block(f32 *L, f32 *R)
     dg = (g1 - g0) * (1.0f / (f32)CTRL);
     if (stem_ok[stem_w ^ 1u]) {                  /* the stems heard with this block: the same gain */
         int k;
-        for (k = 0; k < 2 * NSTEM; k++) {
-            f32 *x = stem_b[stem_w ^ 1u][k >> 1][k & 1], g = g0;
+        for (k = 0; k < NSTEM; k++) {
+            f32 *x = stem_b[stem_w ^ 1u][k], g = g0;
             for (i = 0; i < CTRL; i++) {
                 g += dg;
                 x[i] *= g;
@@ -2375,7 +2376,7 @@ int eng_silent(void)
 /* the stems of frames pos.. of the block heard, take of them, into the port's channels from frame at of this render */
 static APART void stems_out(uint32_t at, uint32_t pos, uint32_t take)
 {
-    const f32 (*b)[2][CTRL] = stem_b[stem_w ^ 1u];
+    const f32 (*b)[CTRL] = stem_b[stem_w ^ 1u];
     uint32_t run = 0, i;
     int16_t *u = 0;
     if (!stem_ok[stem_w ^ 1u])
@@ -2384,8 +2385,8 @@ static APART void stems_out(uint32_t at, uint32_t pos, uint32_t take)
         int k;
         if (!run && !(u = stem_get(at + i, &run)))
             return;
-        for (k = 0; k < 2 * NSTEM; k++) {
-            f32 x = b[k >> 1][k & 1][pos + i] * 29491.0f;   /* 0.9 of full scale, as the master */
+        for (k = 0; k < NSTEM; k++) {
+            f32 x = b[k][pos + i] * 14745.5f;   /* left and right halved, at 0.9 of full scale, as the master */
             int32_t v = (int32_t)(x < 0.0f ? x - 0.5f : x + 0.5f);
             u[k] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
         }

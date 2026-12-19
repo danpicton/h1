@@ -129,7 +129,7 @@ That is what the backup is for.
 - **M-VAVE FM-1 only.** Not the SMK-37.
 - **Both flash chips.** h1 saves and updates on the original Puya P25Q80 (JEDEC ID `0x856014`)
   and on the UC25HQ80 (`0xB36014`) fitted to units sold since autumn 2026.
-- USB audio out (the mix and four stems) and USB MIDI in and out, or USB host for a keyboard. MIDI in over the TRS jack too. No MIDI out over TRS, and
+- USB audio out (the mix and eight stems) and USB MIDI in and out, or USB host for a keyboard. MIDI in over the TRS jack too. No MIDI out over TRS, and
   no Bluetooth. See [USB audio and MIDI](#usb-audio-and-midi).
 - A screen reader ([fm1-reader](https://github.com/charlesvestal/fm1-reader)) hears the
   instrument, the algorithm, the page and each control's value as it changes. It can't describe
@@ -147,19 +147,26 @@ it: the FM-1 isn't a sound card for the computer.
 
 | Channels | What's on them |
 |---|---|
-| 1-2 | The whole mix at the MASTER volume, the same as the speaker |
-| 3-4 | Stem 1: the instrument of the first layer in the layer view |
-| 5-6 | Stem 2: the instrument of the next layer on another instrument |
-| 7-8 | Stem 3: the next one again |
-| 9-10 | Stem 4: everything else |
+| 1-2 | The whole mix at the MASTER volume, in stereo, the same as the speaker |
+| 3 | Stem 1: the instrument of the first layer in the layer view |
+| 4 | Stem 2: the instrument of the next layer on another instrument |
+| 5-9 | Stems 3 to 7: the next one again, and so on |
+| 10 | Stem 8: everything else |
 
-Each stem is an instrument at its own volume and MASTER, dry: ECHO, SPACE, TONE, the metronome and
-the cue voice are only on 1-2, because they run over the whole mix. With fewer than three instruments
-on the loop's layers, the instrument in hand takes the next free stem, so without LAYERS what you
-play is on 3-4. Two layers on the same instrument share its stem. A layer keeps its stem while muted, so a take
-in a DAW keeps its tracks; a layer with no notes left takes none. A recording app that wants stereo
-takes channels 1 and 2. To split a ten-channel file into five stereo ones, run
-`python3 tools/h1_stems.py REC.wav --split OUTDIR`.
+Each stem is one instrument in mono, at its own volume and MASTER, dry: ECHO, SPACE, TONE, the
+metronome and the cue voice are only on 1-2, because they run over the whole mix. A stem is the
+instrument's left and right added together, so it has no panning: a note's place left or right, a drum
+kit's spread and an algorithm's moving pan are only on 1-2. Pan the stems in the DAW. With fewer than
+seven instruments on the loop's layers, the instrument in hand takes the next free stem, so without
+LAYERS what you play is on 3. Two layers on the same instrument share its stem. A layer keeps its stem
+while muted, so a take in a DAW keeps its tracks; a layer with no notes left takes none. A recording
+app that wants stereo takes channels 1 and 2. To split a ten-channel file into a stereo mix and eight
+mono stems, run `python3 tools/h1_stems.py REC.wav --split OUTDIR` (add `--pairs` for a recording
+made with h1 0.4.0, whose stems were four stereo pairs).
+
+Why eight mono stems and not one for each of the sixteen instruments: the FM-1's USB is full speed,
+and an audio packet there holds 1023 bytes a millisecond at most, eleven channels at 44.1 kHz and 16
+bits. h1 plays eight voices at a time, so eight stems are enough for everything that sounds at once.
 
 **MIDI in,** over USB or the TRS jack, on any channel (or the one CHAN on the MIDI page picks):
 

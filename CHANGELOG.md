@@ -14,8 +14,17 @@ one MIDI port, the same audio.
 - The keys play the instrument in hand beside them, and go out on its channel, so a DAW that records them plays
   them back on the same instrument. A note's off goes out on the channel its on did.
 - The eight voices, the effects (they follow the instrument in hand, or set FX ALL on the PLAY page) and the
-  four USB audio stems are shared, as with LAYERS.
+  eight USB audio stems are shared, as with LAYERS.
 - Saved with the other settings. 0.4.0 reads a state saved with MULTI as CHAN ALL.
+
+**USB audio: eight mono stems instead of four stereo ones.** Channels 3 to 10 are now a stem each: 3 to 9
+the instruments on the loop's layers, one each in the layer view's order (the instrument in hand the next free
+one), and 10 everything else. The mix on 1 and 2 is stereo as before. A stem is the
+instrument's left and right added together: its panning is on the mix only, so pan the stems in the DAW. The
+FM-1's full-speed USB carries eleven channels at most, so one stem for each of the sixteen instruments does not
+fit; h1 plays eight voices at a time, so eight stems hold everything that sounds at once. The same ten channels,
+memory and CPU as before. `tools/h1_stems.py --split` writes the mix and eight mono WAVs (`--pairs` for a
+recording made with 0.4.0).
 
 ## 0.4.0
 
